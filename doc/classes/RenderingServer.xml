@@ -4200,6 +4200,13 @@
 				[/codeblock]
 			</description>
 		</method>
+		<method name="viewport_get_render_jitter" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="viewport" type="RID" />
+			<description>
+				Returns the jitter the viewport's camera will be drawn with on the next frame, as the offset added to its projection, in normalized device coordinates. It is zero unless the viewport uses TAA or a temporal 3D scaling mode such as FSR 2. Multiply by half the viewport's internal size for the jitter in internal pixels. Call it from the main thread between frames, after any change to the viewport's size or 3D scaling.
+			</description>
+		</method>
 		<method name="viewport_get_render_target" qualifiers="const">
 			<return type="RID" />
 			<param index="0" name="viewport" type="RID" />

@@ -1245,6 +1245,32 @@ RSE::ViewportUpdateMode RendererViewport::viewport_get_update_mode(RID p_viewpor
 	return viewport->update_mode;
 }
 
+// The same Halton value as renderer_scene_cull.cpp's, so the jitter returned is bit for bit the one drawn.
+static float viewport_halton_value(int p_index, int p_base) {
+	float f = 1;
+	float r = 0;
+	while (p_index > 0) {
+		f = f / static_cast<float>(p_base);
+		r = r + f * (p_index % p_base);
+		p_index = p_index / p_base;
+	}
+	return r * 2.0f - 1.0f;
+}
+
+Vector2 RendererViewport::viewport_get_render_jitter(RID p_viewport) const {
+	const Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+	ERR_FAIL_NULL_V(viewport, Vector2());
+
+	if (viewport->jitter_phase_count == 0 || viewport->internal_size.width <= 0 || viewport->internal_size.height <= 0) {
+		return Vector2();
+	}
+	// The next draw's frame: RendererCompositor::begin_frame adds one before the viewports are drawn,
+	// and RendererSceneCull::render_camera takes the phase from it.
+	const uint64_t frame = RSG::rasterizer->get_frame_number() + 1;
+	const uint32_t phase = frame % viewport->jitter_phase_count;
+	const Vector2 halton(viewport_halton_value(phase, 2), viewport_halton_value(phase, 3));
+	return halton / Size2(viewport->internal_size);
+}
 RID RendererViewport::viewport_get_render_target(RID p_viewport) const {
 	const Viewport *viewport = viewport_owner.get_or_null(p_viewport);
 	ERR_FAIL_NULL_V(viewport, RID());
