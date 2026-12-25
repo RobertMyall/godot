@@ -1344,12 +1344,13 @@ private:
 		HashSet<RID> acceleration_structure_dependencies;
 		bool invalidated = true;
 
-		// Scratch buffer used during build, owned by the AS.
+		// Scratch buffer used during build, owned by the AS. A BLAS without ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT has one only while it is built.
 		RDD::BufferID scratch_buffer;
 
 		// --- Bottom Level ---
 		Vector<RDG::ResourceTracker *> draw_trackers;
 		HashSet<RID> untracked_buffers;
+		bool allow_update = false;
 
 		// --- Top Level ---
 		uint32_t max_instance_count = 0;
@@ -1365,6 +1366,7 @@ private:
 	};
 
 	Error _acceleration_structure_scratch_buffer_create(AccelerationStructure *p_acceleration_structure);
+	void _acceleration_structure_scratch_buffer_release(AccelerationStructure *p_acceleration_structure);
 	void _blas_remove_tlas_dependencies(AccelerationStructure *p_blas, RID p_blas_id);
 	void _tlas_remove_blas_dependencies(AccelerationStructure *p_tlas, RID p_tlas_id);
 

@@ -318,10 +318,24 @@ Error RenderingDevice::_acceleration_structure_scratch_buffer_create(Acceleratio
 		p_acceleration_structure->scratch_buffer = driver->buffer_create(scratch_size, RDD::BUFFER_USAGE_STORAGE_BIT | RDD::BUFFER_USAGE_DEVICE_ADDRESS_BIT, RDD::MEMORY_ALLOCATION_TYPE_GPU, frames_drawn);
 		ERR_FAIL_COND_V(!p_acceleration_structure->scratch_buffer, ERR_CANT_CREATE);
 
-		buffer_memory.add(scratch_size);
+		// The allocation's size, as is taken off again when the buffer is freed.
+		buffer_memory.add(driver->buffer_get_allocation_size(p_acceleration_structure->scratch_buffer));
 	}
 
 	return OK;
+}
+
+void RenderingDevice::_acceleration_structure_scratch_buffer_release(AccelerationStructure *p_acceleration_structure) {
+	if (!p_acceleration_structure->scratch_buffer) {
+		return;
+	}
+
+	// Freed once the frame that builds with it has left the GPU.
+	Buffer to_dispose = Buffer();
+	to_dispose.driver_id = p_acceleration_structure->scratch_buffer;
+	to_dispose.size = driver->buffer_get_allocation_size(p_acceleration_structure->scratch_buffer);
+	frames[frame].buffers_to_dispose_of.push_back(to_dispose);
+	p_acceleration_structure->scratch_buffer = RDD::BufferID();
 }
 
 void RenderingDevice::_blas_remove_tlas_dependencies(AccelerationStructure *p_blas, RID p_blas_id) {
@@ -418,6 +432,7 @@ RID RenderingDevice::blas_create(Span<AccelerationStructureGeometry> p_geometrie
 	acceleration_structure.type = RDD::ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
 	acceleration_structure.driver_id = driver->blas_create(rdd_geometries, p_flags);
 	ERR_FAIL_COND_V_MSG(!acceleration_structure.driver_id, RID(), "Failed to create BLAS.");
+	acceleration_structure.allow_update = p_flags.has_flag(ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT);
 
 	acceleration_structure.draw_tracker = RDG::resource_tracker_create();
 	acceleration_structure.draw_tracker->acceleration_structure_driver_id = acceleration_structure.driver_id;
@@ -506,6 +521,12 @@ Error RenderingDevice::blas_build(RID p_blas) {
 	ERR_FAIL_COND_V(err != OK, err);
 
 	draw_graph.add_blas_build(blas->driver_id, blas->scratch_buffer, blas->draw_tracker, blas->draw_trackers);
+
+	// Most BLASes are built once, and a scratch buffer is about as large as the structure it builds, so it is not kept.
+	// One made to be built again (ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT) keeps its own rather than make one each time.
+	if (!blas->allow_update) {
+		_acceleration_structure_scratch_buffer_release(blas);
+	}
 
 	blas->invalidated = false;
 	_blas_remove_tlas_dependencies(blas, p_blas);
