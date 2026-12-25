@@ -82,7 +82,10 @@ ObjectID ManagedCallable::get_object() const {
 	if (object_id != ObjectID()) {
 		return object_id;
 	}
-	return CSharpLanguage::get_singleton()->get_managed_callable_middleman()->get_instance_id();
+	// The renderer hands out the downloads still pending as it shuts down, after the languages have finished: such a
+	// callable has nothing left to call, so it is not valid.
+	const CSharpLanguage *language = CSharpLanguage::get_singleton();
+	return language ? language->get_managed_callable_middleman()->get_instance_id() : ObjectID();
 }
 
 int ManagedCallable::get_argument_count(bool &r_is_valid) const {
