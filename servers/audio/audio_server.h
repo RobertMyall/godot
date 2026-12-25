@@ -172,6 +172,11 @@ private:
 
 	// TODO document if this is necessary.
 	SafeList<AudioStreamPlaybackBusDetails *> bus_details_graveyard_frame_old;
+	// The mix steps the audio thread has started and finished, and how many had started when the details now in
+	// bus_details_graveyard_frame_old were set aside: they are freed when that many have finished.
+	std::atomic<uint64_t> mix_steps_started = 0;
+	std::atomic<uint64_t> mix_steps_finished = 0;
+	uint64_t bus_details_graveyard_old_mix_step = 0;
 
 	Vector<Vector<AudioFrame>> temp_buffer; //temp_buffer for each level
 	Vector<AudioFrame> mix_buffer;
