@@ -1118,6 +1118,20 @@ void CSharpLanguage::release_binding_gchandle_thread_safe(GCHandleIntPtr p_gchan
 	}
 }
 
+void CSharpLanguage::release_disposed_refcounted_gchandle(GCHandleIntPtr p_gchandle_to_free, CSharpScriptBinding &r_script_binding, RefCounted *p_owner) {
+	MutexLock lock(get_singleton()->script_gchandle_release_mutex);
+	if (!r_script_binding.inited || r_script_binding.gchandle.is_released()) {
+		return;
+	}
+	// If only the disposed instance still holds a reference, the GCHandle may just have been swapped for a weak one by
+	// another thread letting go of its own (see `_instance_binding_reference_callback`), and is still the instance's.
+	const bool swapped = r_script_binding.gchandle.is_weak() && p_owner->get_reference_count() == 1;
+	if (swapped || r_script_binding.gchandle.get_intptr() == p_gchandle_to_free) {
+		r_script_binding.gchandle.release();
+		r_script_binding.inited = false;
+	}
+}
+
 CSharpLanguage::CSharpLanguage() {
 	ERR_FAIL_COND_MSG(singleton, "C# singleton already exists.");
 	singleton = this;
@@ -1275,6 +1289,11 @@ GDExtensionBool CSharpLanguage::_instance_binding_reference_callback(void *p_tok
 
 			// Release the current weak handle and replace it with a strong handle.
 
+			MutexLock lock(CSharpLanguage::get_singleton()->script_gchandle_release_mutex);
+			if (!script_binding.inited || gchandle.is_released()) {
+				return false; // The managed instance was disposed on another thread meanwhile.
+			}
+
 			GCHandleIntPtr old_gchandle = gchandle.get_intptr();
 			gchandle.handle = { nullptr }; // No longer owns the handle (released by swap function)
 
@@ -1298,6 +1317,11 @@ GDExtensionBool CSharpLanguage::_instance_binding_reference_callback(void *p_tok
 			// the managed instance takes responsibility of deleting the owner when GCed.
 
 			// Release the current strong handle and replace it with a weak handle.
+
+			MutexLock lock(CSharpLanguage::get_singleton()->script_gchandle_release_mutex);
+			if (!script_binding.inited || gchandle.is_released()) {
+				return false; // The managed instance was disposed on another thread meanwhile.
+			}
 
 			GCHandleIntPtr old_gchandle = gchandle.get_intptr();
 			gchandle.handle = { nullptr }; // No longer owns the handle (released by swap function)
