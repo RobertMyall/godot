@@ -3126,8 +3126,11 @@ Error RenderingDeviceDriverVulkan::fence_wait(FenceID p_fence) {
 	Fence *fence = (Fence *)(p_fence.id);
 	VkResult fence_status = vkGetFenceStatus(vk_device, fence->vk_fence);
 	if (fence_status == VK_NOT_READY) {
-		VkResult err = vkWaitForFences(vk_device, 1, &fence->vk_fence, VK_TRUE, UINT64_MAX);
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, vformat("Couldn't wait for Vulkan fence (VkResult error %d).", err));
+		fence_status = vkWaitForFences(vk_device, 1, &fence->vk_fence, VK_TRUE, UINT64_MAX);
+		ERR_FAIL_COND_V_MSG(fence_status != VK_SUCCESS && fence_status != VK_ERROR_DEVICE_LOST, FAILED, vformat("Couldn't wait for Vulkan fence (VkResult error %d).", fence_status));
+	}
+	if (fence_status == VK_ERROR_DEVICE_LOST) {
+		print_lost_device_info(); // Does not return.
 	}
 
 	VkResult err = vkResetFences(vk_device, 1, &fence->vk_fence);
@@ -3338,8 +3341,7 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 		device_queue.submit_mutex.unlock();
 
 		if (err == VK_ERROR_DEVICE_LOST) {
-			print_lost_device_info();
-			CRASH_NOW_MSG("Vulkan device was lost. This could be due to a driver issue, a hardware issue, or the driver resetting itself because it was unresponsive for too long (TDR).");
+			print_lost_device_info(); // Does not return.
 		}
 		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, vformat("Couldn't submit to Vulkan queue (VkResult error %d).", err));
 
@@ -3427,6 +3429,9 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 		// it'll lead to very low performance in Android by entering an endless loop where it'll always resize the swap chain
 		// every frame.
 
+		if (err == VK_ERROR_DEVICE_LOST) {
+			print_lost_device_info(); // Does not return.
+		}
 		ERR_FAIL_COND_V_MSG(
 				err != VK_SUCCESS && err != VK_SUBOPTIMAL_KHR,
 				FAILED,
@@ -7096,6 +7101,8 @@ void RenderingDeviceDriverVulkan::on_device_lost() const {
 }
 
 void RenderingDeviceDriverVulkan::print_lost_device_info() {
+	// Said first, as anything below may crash on a lost device.
+	_err_print_error(FUNCTION_STR, __FILE__, __LINE__, "Vulkan device was lost. This could be due to a driver issue, a hardware issue, or the driver resetting itself because it was unresponsive for too long (TDR).");
 #if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
 	{
 		String error_msg = "Printing last known breadcrumbs in reverse order (last executed first).";
@@ -7213,7 +7220,8 @@ void RenderingDeviceDriverVulkan::print_lost_device_info() {
 		_err_print_error(FUNCTION_STR, __FILE__, __LINE__, "Couldn't map breadcrumb buffer. VkResult = " + itos(map_result));
 	}
 #endif
-	on_device_lost();
+	// on_device_lost() is not called: the driver can crash when asked for the fault's details.
+	CRASH_NOW_MSG("Stopping, as the Vulkan device was lost.");
 }
 
 inline String RenderingDeviceDriverVulkan::get_vulkan_result(VkResult err) {
