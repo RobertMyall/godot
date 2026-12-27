@@ -106,6 +106,13 @@ struct ObjectSignalLock {
 	}
 };
 
+// Held by a destructor while it takes its object's connections apart. The two ends of a connection can be destroyed on
+// two threads at once, and each then has to reach into the other (its lists and its `signal_mutex`), so neither may finish
+// being destroyed while the other is doing so.
+// Always locked before any `signal_mutex`. So nothing may be destroyed under a `signal_mutex` that could be the last
+// reference to an object, such as a disconnected callable: let it go after unlocking.
+static Mutex object_teardown_mutex;
+
 Object::Connection::operator Variant() const {
 	Dictionary d;
 	d["signal"] = signal;
@@ -1699,6 +1706,7 @@ void Object::disconnect(const StringName &p_signal, const Callable &p_callable) 
 bool Object::_disconnect(const StringName &p_signal, const Callable &p_callable, bool p_force) {
 	ERR_FAIL_COND_V_MSG(p_callable.is_null(), false, vformat("Cannot disconnect from '%s': the provided callable is null.", p_signal)); // Should use `is_null`, see note in `connect` about the use of `is_valid`.
 	Object *target_object = p_callable.get_object();
+	Callable disconnected_callable; // Declared before the lock, so that what it holds is let go after unlocking.
 	ObjectSignalLock signal_lock(this, target_object);
 
 	SignalData *s = signal_map.getptr(p_signal);
@@ -1720,6 +1728,8 @@ bool Object::_disconnect(const StringName &p_signal, const Callable &p_callable,
 			return false;
 		}
 	}
+
+	disconnected_callable = slot->conn.callable;
 
 	if (likely(target_object)) {
 		target_object->connections.erase(slot->cE);
@@ -2399,13 +2409,27 @@ Object::~Object() {
 		ERR_PRINT(vformat("Object '%s' was freed or unreferenced while a signal is being emitted from it. Try connecting to the signal using 'CONNECT_DEFERRED' flag, or use queue_free() to free the object (if this object is a Node) to avoid this error and potential crashes.", to_string()));
 	}
 
-	// Drop all connections to the signals of this object.
-	while (signal_map.size()) {
-		// Avoid regular iteration so erasing is safe.
-		KeyValue<StringName, SignalData> &E = *signal_map.begin();
-		SignalData *s = &E.value;
+	// Most objects have no connections left, and need not wait for others' teardown. Locking `signal_mutex` to find out also
+	// waits for another object's destructor that is just now removing the last one. An object with no mutex (a `Node`)
+	// cannot tell that way, so it always takes `object_teardown_mutex`.
+	bool has_connections_left = true;
+	if (signal_mutex) {
+		MutexLock lock(*signal_mutex);
+		has_connections_left = !signal_map.is_empty() || !connections.is_empty();
+	}
 
-		for (const KeyValue<Callable, SignalData::Slot> &slot_kv : s->slot_map) {
+	// Drop all connections to the signals of this object.
+	while (has_connections_left) {
+		SignalData dropped; // Declared before the lock, so that the callables it holds are let go after unlocking.
+		MutexLock teardown_lock(object_teardown_mutex);
+
+		if (signal_map.is_empty()) {
+			break;
+		}
+		KeyValue<StringName, SignalData> &E = *signal_map.begin();
+
+		for (const KeyValue<Callable, SignalData::Slot> &slot_kv : E.value.slot_map) {
+			// Not destroyed while we hold the lock, as it still has this connection to take apart.
 			Object *target = slot_kv.value.conn.callable.get_object();
 			if (likely(target)) {
 				ObjectSignalLock signal_lock(this, target);
@@ -2413,12 +2437,19 @@ Object::~Object() {
 			}
 		}
 
+		dropped = std::move(E.value);
 		signal_map.erase(E.key);
 	}
 
 	// Disconnect signals that connect to this object.
-	while (connections.size()) {
-		Connection c = connections.front()->get();
+	while (has_connections_left) {
+		Connection c; // Declared before the lock, for the same reason.
+		MutexLock teardown_lock(object_teardown_mutex);
+
+		if (connections.is_empty()) {
+			break;
+		}
+		c = connections.front()->get();
 		bool disconnected = c.signal.get_object()->_disconnect(c.signal.get_name(), c.callable, true);
 		if (unlikely(!disconnected)) {
 			// If the disconnect has failed, abandon the connection to avoid getting trapped in an infinite loop here.
