@@ -38,6 +38,16 @@
 				Once finished with your RID, you will want to free the RID using the RenderingDevice's [method free_rid] method.
 			</description>
 		</method>
+		<method name="blas_update" experimental="">
+			<return type="int" enum="Error" />
+			<param index="0" name="blas" type="RID" />
+			<description>
+				Updates the [param blas] in place to where the vertices of its geometries are now. This is much faster than [method blas_build], for geometry that moves without changing its triangles, such as a skinned mesh.
+				The [param blas] must have been created with [constant ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT] and built at least once with [method blas_build]; otherwise this method fails and the [param blas] is left as it was. Only the contents of the vertex buffers may have changed since then, not those of the index buffers.
+				Any TLAS that contains the [param blas] must be built again with [method tlas_build] before it is used.
+				[b]Note:[/b] An updated structure keeps the layout it was built with, so the further the vertices move from where they were at the last [method blas_build], the slower it is to trace. Build it again from time to time, and whenever its shape changes altogether.
+			</description>
+		</method>
 		<method name="buffer_clear">
 			<return type="int" enum="Error" />
 			<param index="0" name="buffer" type="RID" />
@@ -2386,7 +2396,7 @@
 			[/codeblocks]
 		</constant>
 		<constant name="ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT" value="1" enum="AccelerationStructureFlagBits" is_bitfield="true" experimental="">
-			Allows the acceleration structure to be updated after it has been built.
+			Allows the acceleration structure to be updated after it has been built, with [method blas_update]. The structure then keeps the scratch buffer it was built with, which takes about as much memory as the structure itself.
 		</constant>
 		<constant name="ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT" value="2" enum="AccelerationStructureFlagBits" is_bitfield="true" experimental="">
 			Allows the acceleration structure to be compacted to reduce memory usage after it has been built.
