@@ -74,7 +74,7 @@ public:
 		float pad[3] = {};
 		float reprojection_matrix[16] = {};
 	};
-	static_assert(sizeof(Constants) == 240);
+	static_assert(sizeof(Constants) == 224);
 
 	Size2i render_size;
 	Size2i upscale_size;
