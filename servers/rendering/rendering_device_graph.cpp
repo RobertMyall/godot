@@ -1847,6 +1847,15 @@ void RenderingDeviceGraph::add_blas_build(RDD::AccelerationStructureID p_acceler
 		command->memory_barrier.src_access.set_flag(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT);
 		command->memory_barrier.dst_access.set_flag(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_READ_BIT);
 		command->memory_barrier.dst_access.set_flag(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT);
+
+		// What traced the structure in an earlier frame must be done with it before it is written again. A trace is tracked by
+		// the top level structure alone, so nothing else here waits for it. Ray queries may run in any shader stage.
+		command->previous_stages.set_flag(RDD::PIPELINE_STAGE_VERTEX_SHADER_BIT);
+		command->previous_stages.set_flag(RDD::PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+		command->previous_stages.set_flag(RDD::PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+		if (driver->has_feature(RDD::SUPPORTS_RAYTRACING_PIPELINE)) {
+			command->previous_stages.set_flag(RDD::PIPELINE_STAGE_RAY_TRACING_SHADER_BIT);
+		}
 	}
 
 	thread_local LocalVector<ResourceTracker *> trackers;

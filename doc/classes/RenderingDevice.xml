@@ -43,8 +43,8 @@
 			<param index="0" name="blas" type="RID" />
 			<description>
 				Updates the [param blas] in place to where the vertices of its geometries are now. This is much faster than [method blas_build], for geometry that moves without changing its triangles, such as a skinned mesh.
-				The [param blas] must have been created with [constant ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT] and built at least once with [method blas_build]; otherwise this method fails and the [param blas] is left as it was. Only the contents of the vertex buffers may have changed since then, not those of the index buffers.
-				Any TLAS that contains the [param blas] must be built again with [method tlas_build] before it is used.
+				The [param blas] must have been created with [constant ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT] and built at least once with [method blas_build]; otherwise this method fails and the [param blas] is left as it was. Only the contents of the vertex buffers may have changed since then, not those of the index buffers. A vertex position that was a number must not become NaN, nor the reverse.
+				Any TLAS that contains the [param blas] must be built again with [method tlas_build] before it is used. Update the [param blas] before that frame's first trace: the order of an update and a trace recorded before it in the same frame is not kept.
 				[b]Note:[/b] An updated structure keeps the layout it was built with, so the further the vertices move from where they were at the last [method blas_build], the slower it is to trace. Build it again from time to time, and whenever its shape changes altogether.
 			</description>
 		</method>
