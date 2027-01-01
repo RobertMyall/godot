@@ -2654,7 +2654,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 				params.fovy = fovy;
 				params.jitter = jitter;
 				params.delta_time = float(time_step);
-				params.reset_accumulation = false; // FIXME: The engine does not provide a way to reset the accumulation.
+				// A camera cut: none of the last picture can be found again, so start afresh, as AMD asks. Kept, it shows as a ghost.
+				const Transform3D &cut_from = p_render_data->scene_data->prev_cam_transform;
+				const Transform3D &cut_to = p_render_data->scene_data->cam_transform;
+				params.reset_accumulation = cut_from.basis.get_column(2).normalized().dot(cut_to.basis.get_column(2).normalized()) < 0.5 || cut_from.origin.distance_to(cut_to.origin) > 10.0;
 
 				Projection correction;
 				correction.set_depth_correction(true, true, false);
