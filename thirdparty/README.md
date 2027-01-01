@@ -50,6 +50,23 @@ Patches:
 - `0005-missing-force16-includes.patch` ([GH-125150](https://github.com/godotengine/godot/pull/125150))
 
 
+## amd-fsr3-upscaler
+
+- Upstream: https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+- Version: 1.1.4 (c6efa6bf7f, 2025)
+- License: MIT
+
+Files extracted from upstream source, all into `shaders`:
+
+- `ffx_c*.h` from `sdk/include/FidelityFX/gpu`, `spd/ffx_spd.h`, `fsr1/ffx_fsr1.h` and the upscaler's `fsr3upscaler/*.h` there
+- `ffx_fsr3upscaler_*_pass.glsl` from `sdk/src/backends/vk/shaders/fsr3upscaler`
+- `LICENSE.txt` from `sdk`
+
+Patches:
+
+- `0001-godot-fsr3-upscaler-options.patch` (Wayleave WAY-2198)
+
+
 ## angle
 
 - Upstream: https://chromium.googlesource.com/angle/angle/
