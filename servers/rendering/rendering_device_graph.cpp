@@ -1831,7 +1831,7 @@ void RenderingDeviceGraph::begin() {
 #endif
 }
 
-void RenderingDeviceGraph::add_blas_build(RDD::AccelerationStructureID p_acceleration_structure, RDD::BufferID p_scratch_buffer, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers, bool p_update, bool p_scratch_reused) {
+void RenderingDeviceGraph::add_blas_build(RDD::AccelerationStructureID p_acceleration_structure, RDD::BufferID p_scratch_buffer, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers, bool p_update, bool p_rebuilt) {
 	int32_t command_index;
 	RecordedBottomLevelAccelerationStructureBuildCommand *command = static_cast<RecordedBottomLevelAccelerationStructureBuildCommand *>(_allocate_command(sizeof(RecordedBottomLevelAccelerationStructureBuildCommand), command_index));
 	command->type = RecordedCommand::TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_BUILD;
@@ -1840,7 +1840,7 @@ void RenderingDeviceGraph::add_blas_build(RDD::AccelerationStructureID p_acceler
 	command->scratch_buffer = p_scratch_buffer;
 	command->update = p_update;
 
-	if (p_scratch_reused) {
+	if (p_rebuilt) {
 		// The last build or update of this structure may have been in an earlier frame, which leaves no barrier when nothing
 		// read the structure since, and its scratch buffer has no tracker. An update also reads the structure it updates.
 		command->previous_stages.set_flag(RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT);
@@ -1849,7 +1849,7 @@ void RenderingDeviceGraph::add_blas_build(RDD::AccelerationStructureID p_acceler
 		command->memory_barrier.dst_access.set_flag(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT);
 
 		// What traced the structure in an earlier frame must be done with it before it is written again. A trace is tracked by
-		// the top level structure alone, so nothing else here waits for it. Ray queries may run in any shader stage.
+		// the top level structure alone, so nothing else here waits for it. Ray queries in a tessellation or geometry shader are not waited for.
 		command->previous_stages.set_flag(RDD::PIPELINE_STAGE_VERTEX_SHADER_BIT);
 		command->previous_stages.set_flag(RDD::PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 		command->previous_stages.set_flag(RDD::PIPELINE_STAGE_COMPUTE_SHADER_BIT);
@@ -1877,7 +1877,7 @@ void RenderingDeviceGraph::add_blas_build(RDD::AccelerationStructureID p_acceler
 	_add_command_to_graph(trackers.ptr(), usages.ptr(), usages.size(), command_index, command);
 }
 
-void RenderingDeviceGraph::add_tlas_build(RDD::AccelerationStructureID p_acceleration_structure, RDD::BufferID p_scratch_buffer, RDD::BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers) {
+void RenderingDeviceGraph::add_tlas_build(RDD::AccelerationStructureID p_acceleration_structure, RDD::BufferID p_scratch_buffer, RDD::BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers, bool p_scratch_kept) {
 	int32_t command_index;
 	RecordedTopLevelAccelerationStructureBuildCommand *command = static_cast<RecordedTopLevelAccelerationStructureBuildCommand *>(_allocate_command(sizeof(RecordedTopLevelAccelerationStructureBuildCommand), command_index));
 	command->type = RecordedCommand::TYPE_TOP_LEVEL_ACCELERATION_STRUCTURE_BUILD;
@@ -1887,6 +1887,14 @@ void RenderingDeviceGraph::add_tlas_build(RDD::AccelerationStructureID p_acceler
 	command->instance_buffer = p_instance_buffer;
 	command->instance_offset = p_instance_offset;
 	command->instance_count = p_instance_count;
+
+	if (p_scratch_kept) {
+		// The last build wrote the kept scratch buffer, which has no tracker.
+		command->previous_stages.set_flag(RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT);
+		command->memory_barrier.src_access.set_flag(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT);
+		command->memory_barrier.dst_access.set_flag(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_READ_BIT);
+		command->memory_barrier.dst_access.set_flag(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT);
+	}
 
 	thread_local LocalVector<ResourceTracker *> trackers;
 	thread_local LocalVector<ResourceUsage> usages;

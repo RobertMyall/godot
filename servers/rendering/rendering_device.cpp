@@ -520,9 +520,9 @@ Error RenderingDevice::blas_build(RID p_blas) {
 	Error err = _acceleration_structure_scratch_buffer_create(blas);
 	ERR_FAIL_COND_V(err != OK, err);
 
-	// A kept scratch buffer may still be written by the last build, which the graph does not track.
-	const bool scratch_reused = blas->allow_update && !blas->invalidated;
-	draw_graph.add_blas_build(blas->driver_id, blas->scratch_buffer, blas->draw_tracker, blas->draw_trackers, false, scratch_reused);
+	// A structure built before may still be read by an earlier frame's trace, and its kept scratch buffer written by the last build: the graph tracks neither.
+	const bool rebuilt = !blas->invalidated;
+	draw_graph.add_blas_build(blas->driver_id, blas->scratch_buffer, blas->draw_tracker, blas->draw_trackers, false, rebuilt);
 
 	// Most BLASes are built once, and a scratch buffer is about as large as the structure it builds, so it is not kept.
 	// One made to be built again (ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT) keeps its own rather than make one each time.
@@ -571,6 +571,7 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
 	ERR_FAIL_NULL_V_MSG(tlas, ERR_INVALID_PARAMETER, "TLAS argument is not valid.");
 	ERR_FAIL_COND_V_MSG(p_instances.size() > tlas->max_instance_count, ERR_INVALID_PARAMETER, "Exceeded the maximum amount of instances allowed in the TLAS.");
 
+	const bool scratch_kept = bool(tlas->scratch_buffer);
 	Error err = _acceleration_structure_scratch_buffer_create(tlas);
 	ERR_FAIL_COND_V(err != OK, err);
 
@@ -658,7 +659,7 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
 		driver->acceleration_structure_instance_write(instance_buffer.data_ptr + instance_buffer_offset + (instance_size * i), rdd_instance);
 	}
 
-	draw_graph.add_tlas_build(tlas->driver_id, tlas->scratch_buffer, instance_buffer.driver_id, instance_buffer_offset, p_instances.size(), tlas->draw_tracker, draw_trackers);
+	draw_graph.add_tlas_build(tlas->driver_id, tlas->scratch_buffer, instance_buffer.driver_id, instance_buffer_offset, p_instances.size(), tlas->draw_tracker, draw_trackers, scratch_kept);
 
 	tlas->invalidated = false;
 
